@@ -1,4 +1,4 @@
-# CryptoShift threat model (v0.1)
+# CryptoShift threat model (v0.2)
 
 This document is for security reviewers. It states what CryptoShift protects, what it trusts,
 the decisions already made, and the questions we most want an expert to check.
@@ -17,6 +17,8 @@ ML-DSA comes from BouncyCastle (`bcprov-jdk18on`), claim validation from Spring 
 | ML-DSA private signing keys | Memory; optionally `<key-store-path>/<kid>.json` (PKCS#8, unencrypted) | Attacker can mint valid tokens for every service that trusts the JWKS |
 | Token integrity | JWT signature | Forged identity or privileges |
 | Legacy acceptance window | `also-accept`, `legacy-until` | Quantum-vulnerable tokens accepted longer than intended |
+| ML-KEM private decryption keys | Memory; optionally `<encryption.key-store-path>/<kid>.json` (PKCS#8, unencrypted) | Attacker can decrypt all stored data encrypted to those keys |
+| Encrypted data | Application database / storage | Confidentiality of the protected fields |
 | Crypto findings and inventory | `/actuator/crypto` | Reconnaissance: tells an attacker which weak algorithms are in use |
 
 ## Trust boundaries
@@ -44,7 +46,23 @@ ML-DSA comes from BouncyCastle (`bcprov-jdk18on`), claim validation from Spring 
 - **No global provider changes.** BouncyCastle is used as a private provider instance, not registered.
 - **Secrets not logged.** `MlDsaKey.toString()` excludes key material.
 
-## Known gaps (accepted for v0.1)
+## Data encryption (`CryptoAgileEncryptor`)
+
+- **Construction:** fresh ML-KEM encapsulation per message (BouncyCastle, FIPS 203) → HKDF (SHA-256 for
+  ML-KEM-768, SHA-384 for ML-KEM-1024) with info = `"cryptoshift/envelope/v1"` ‖ header → AES-256-GCM
+  (JDK provider) with a random 96-bit nonce.
+- **Authenticated header:** magic, format version, suite ID, key ID and encapsulation are fed to GCM as
+  associated data, followed by the caller's context string. Changing the suite byte, key ID or context
+  makes decryption fail.
+- **Strict parsing:** the encapsulation length must equal the suite's fixed size; unknown versions and
+  suites are rejected; every decryption failure returns the same generic error.
+- **Keys:** encryption keys are never deleted automatically (data at rest must stay readable);
+  `reEncrypt` moves data to the current key and suite. An unreadable key file stops startup rather than
+  being skipped.
+- **Not hybrid yet:** confidentiality rests on ML-KEM alone. A hybrid suite (e.g. X25519 + ML-KEM, as in
+  X-Wing) can be added as a new suite ID without breaking existing data.
+
+## Known gaps (accepted for v0.2)
 
 - Key files are **unencrypted at rest**; protection relies on file permissions. A KMS/HSM-backed key
   ring is on the roadmap.
@@ -69,6 +87,9 @@ ML-DSA comes from BouncyCastle (`bcprov-jdk18on`), claim validation from Spring 
 5. Is the advisory database's severity model (key exchange > signatures under the hybrid policy)
    sound guidance, and are any statuses wrong?
 6. Anything in key-file loading that an attacker with *read-only* access to the directory could abuse?
+7. Is HKDF with the full header (including the encapsulation) as `info` and no salt a sound way to derive
+   the AES key from the ML-KEM shared secret? Should a hybrid suite be the default instead of pure ML-KEM?
+8. Is using the caller context only as GCM associated data (not in the KDF) sufficient for row binding?
 
 Please report vulnerabilities privately as described in [SECURITY.md](../../SECURITY.md).
 Review notes that are not vulnerabilities are welcome as GitHub issues.

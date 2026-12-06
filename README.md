@@ -22,13 +22,14 @@ maths that the new standards use. Nothing practical is broken, but the lesson is
 Scanners such as [CBOMkit](https://github.com/PQCA/cbomkit) tell you what crypto you have.
 CryptoShift is the part that lives *inside* a Spring Boot app and actually performs the migration.
 
-## What v0.1 does
+## Features
 
 | Feature | What you get |
 |---|---|
 | **ML-DSA JWTs** | Drop-in Spring Security `JwtEncoder` / `JwtDecoder` signing with ML-DSA-44/65/87 ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)), via BouncyCastle |
 | **Migration mode** | New tokens are ML-DSA; tokens using algorithms in `also-accept` (e.g. RS256) still verify through your existing decoder until `legacy-until`. Nobody is logged out. |
 | **Key rotation** | Automatic rotation with a retention window; optional on-disk key store; changing the algorithm (65 → 87) rotates while old tokens keep verifying |
+| **Post-quantum data encryption** *(0.2, unreleased)* | `CryptoAgileEncryptor`: ML-KEM + HKDF + AES-256-GCM with a versioned envelope, context binding, key rotation and one-call `reEncrypt` when algorithms or keys change |
 | **JWKS** | Public keys published as RFC 9964 `AKP` JWKs at `/.well-known/cryptoshift/jwks.json` |
 | **Startup guard** | Checks TLS protocols and key exchange, key store certificates, Spring Security JWT algorithms and cryptoshift's own settings; ranked log report; `fail` mode can block startup |
 | **Advisory database** | Machine-readable algorithm status (NIST, NSA CNSA 2.0, RFC 9964). Point to a newer file without changing code |
@@ -90,6 +91,34 @@ LegacyJwtDecoder legacyJwtDecoder() {
 }
 ```
 
+### Encrypt data so you can change algorithms later *(coming in 0.2)*
+
+```yaml
+cryptoshift:
+  encryption:
+    enabled: true
+    algorithm: ML-KEM-768                 # or ML-KEM-1024 (CNSA 2.0)
+    key-rotation: 90d                     # new data uses a new key; old keys are kept for decryption
+    key-store-path: /var/lib/myapp/cryptoshift-enc-keys   # required: in-memory keys are lost on restart
+```
+
+```java
+@Autowired CryptoAgileEncryptor encryptor;
+
+String stored = encryptor.encryptToString(pan, "customers.pan:" + id);   // context binds it to this row
+String pan    = encryptor.decryptToString(stored, "customers.pan:" + id);
+
+if (encryptor.needsReEncryption(stored)) {                                 // older key or suite?
+    stored = encryptor.reEncrypt(stored, "customers.pan:" + id);           // move it forward, e.g. in a batch job
+}
+```
+
+Every envelope records which suite and key produced it (in an authenticated header), so data written
+today still decrypts after you rotate keys or switch from ML-KEM-768 to ML-KEM-1024, and you can find
+and upgrade old records gradually. The context string stops a ciphertext from being copied into another
+row or column. Envelopes are about 1.2 KB larger than the plaintext (ML-KEM-768); store them in a text
+or binary column sized accordingly.
+
 ### Startup report (example)
 
 ```
@@ -136,14 +165,15 @@ curl -s localhost:8080/actuator/crypto/cbom               # CycloneDX CBOM
 
 ## Roadmap
 
-- [ ] Versioned, re-encryptable data encryption (`CryptoAgileEncryptor`, ML-KEM + AES-256-GCM)
-- [ ] Hybrid TLS helper and live endpoint probe
-- [ ] Signed, auto-updating advisory feed (including CERT-In guidance)
-- [ ] Verify ML-DSA tokens from external JWKS (multi-service setups)
-- [ ] KMS / HSM key ring (AWS KMS ML-DSA, Vault)
-- [ ] WebFlux, SSL bundles, Maven Central release
+- [x] Publish to Maven Central (0.1.0)
+- [x] Versioned, re-encryptable data encryption (`CryptoAgileEncryptor`, ML-KEM + AES-256-GCM), in `main`, ships in 0.2.0
+- [ ] Verify ML-DSA tokens from external JWKS (multi-service setups): [#1](https://github.com/aakashsiwach/cryptoshift/issues/1)
+- [ ] Reactive (WebFlux) support and SSL bundle inspection: [#2](https://github.com/aakashsiwach/cryptoshift/issues/2)
+- [ ] Hybrid post-quantum TLS helper and live endpoint probe: [#3](https://github.com/aakashsiwach/cryptoshift/issues/3)
+- [ ] Signed, auto-updating advisory feed (including CERT-In guidance): [#4](https://github.com/aakashsiwach/cryptoshift/issues/4)
+- [ ] KMS / HSM-backed key rings (AWS KMS, HashiCorp Vault): [#5](https://github.com/aakashsiwach/cryptoshift/issues/5)
 
-Contributions and issues are welcome.
+Contributions are welcome: comment on an issue before starting so work isn't duplicated.
 
 ## License
 
