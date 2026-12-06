@@ -76,9 +76,11 @@ public class CryptoShiftJwtAutoConfiguration {
                 NimbusJwtDecoder nimbus = NimbusJwtDecoder.withJwkSetUri(jwkSetUri)
                         .jwsAlgorithms(algorithms -> legacyAlgorithms.forEach(name -> {
                             SignatureAlgorithm algorithm = SignatureAlgorithm.from(name);
-                            if (algorithm != null) {
-                                algorithms.add(algorithm);
+                            if (algorithm == null) {
+                                throw new IllegalArgumentException(
+                                        "Unsupported cryptoshift.jwt.also-accept algorithm: " + name);
                             }
+                            algorithms.add(algorithm);
                         }))
                         .build();
                 nimbus.setJwtValidator(validator);
