@@ -143,6 +143,24 @@ class MlDsaJwsTest {
     }
 
     @Test
+    void rejectsCorruptStoredSigningKey(@TempDir Path store) throws Exception {
+        MlDsaKey key = ring(MlDsaAlgorithm.ML_DSA_65, store).current();
+        Files.writeString(store.resolve(key.kid() + ".json"), "{");
+
+        assertThatThrownBy(() -> ring(MlDsaAlgorithm.ML_DSA_65, store))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Unreadable signing key file");
+    }
+
+    @Test
+    void rejectsNonPositiveKeyRetention(@TempDir Path store) {
+        assertThatThrownBy(() -> new MlDsaKeyRing(MlDsaAlgorithm.ML_DSA_65,
+                Duration.ofDays(30), Duration.ZERO, store, clock))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("retention must be positive");
+    }
+
+    @Test
     void publicJwkFollowsRfc9964AndHasNoPrivateMaterial() {
         MlDsaKey key = ring(MlDsaAlgorithm.ML_DSA_65, null).current();
         Map<String, Object> jwk = key.toPublicJwk();
