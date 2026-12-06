@@ -44,7 +44,7 @@ class MigrationFlowTest {
         assertThat(jwks.get("keys").toString()).contains("AKP").contains("ML-DSA-65");
 
         Map<?, ?> cbom = rest.getForObject("/actuator/crypto/cbom", Map.class);
-        assertThat(cbom).containsEntry("bomFormat", "CycloneDX");
+        assertThat(cbom.get("bomFormat")).isEqualTo("CycloneDX");
     }
 
     private String token(String path) {
