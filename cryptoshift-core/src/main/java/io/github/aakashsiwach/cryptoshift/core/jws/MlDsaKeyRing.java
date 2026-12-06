@@ -165,6 +165,7 @@ public final class MlDsaKeyRing {
                 KeyFactory factory = KeyFactory.getInstance("ML-DSA", Providers.bouncyCastle());
                 for (Path file : files) {
                     try {
+                        SecureFiles.verifyPrivateFile(file);
                         Map<String, Object> json = MAPPER.readValue(file.toFile(), MAP);
                         MlDsaAlgorithm alg = MlDsaAlgorithm.fromJoseName((String) json.get("alg"))
                                 .orElseThrow(() -> new JwsException("Unknown algorithm in " + file));
