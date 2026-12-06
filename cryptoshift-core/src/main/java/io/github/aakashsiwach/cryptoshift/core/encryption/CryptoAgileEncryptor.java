@@ -228,8 +228,8 @@ public final class CryptoAgileEncryptor {
     }
 
     private static Parsed parse(byte[] envelope) {
-        if (envelope == null || envelope.length < MIN_HEADER) {
-            throw new EncryptionException("Not a cryptoshift envelope");
+        if (envelope == null || envelope.length < MIN_HEADER || envelope.length > MAX_ENVELOPE_BYTES) {
+            throw new EncryptionException("Invalid envelope");
         }
         ByteBuffer in = ByteBuffer.wrap(envelope);
         if (in.get() != MAGIC[0] || in.get() != MAGIC[1]) {
@@ -270,7 +270,7 @@ public final class CryptoAgileEncryptor {
         try {
             return Base64Url.decode(envelope);
         } catch (JwsException e) {
-            throw new EncryptionException("Not a cryptoshift envelope", e);
+            throw new EncryptionException("Decryption failed", e);
         }
     }
 
