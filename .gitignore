@@ -14,5 +14,8 @@ target/
 .DS_Store
 Thumbs.db
 
-# Local signing keys - never commit
+# Local signing keys and exported GPG keys - never commit
 cryptoshift-keys/
+*.asc
+*.gpg
+*.pgp

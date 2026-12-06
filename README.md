@@ -36,15 +36,17 @@ CryptoShift is the part that lives *inside* a Spring Boot app and actually perfo
 
 ## Quick start
 
-Requires Java 17+ and Spring Boot 3.x. (Not yet on Maven Central; build locally with `mvn install`.)
+Requires Java 17+ and Spring Boot 3.x. Available on [Maven Central](https://central.sonatype.com/artifact/io.github.aakashsiwach/cryptoshift-spring-boot-starter).
 
 ```xml
 <dependency>
   <groupId>io.github.aakashsiwach</groupId>
   <artifactId>cryptoshift-spring-boot-starter</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.1.0</version>
 </dependency>
 ```
+
+Gradle: `implementation("io.github.aakashsiwach:cryptoshift-spring-boot-starter:0.1.0")`
 
 ```yaml
 cryptoshift:
