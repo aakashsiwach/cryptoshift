@@ -24,29 +24,34 @@ public final class SecureFiles {
         if (Files.exists(directory) && !Files.isDirectory(directory)) {
             throw new IOException("Key store path is not a directory: " + directory);
         }
-        if (!Files.exists(directory)) {
-            if (isPosix()) {
-                Files.createDirectories(directory,
-                        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-            } else {
-                Files.createDirectories(directory);
-            }
+        if (!isPosix()) {
+            throw new IOException("The built-in file key store requires POSIX permissions; use a custom key provider on this platform");
         }
-        if (isPosix()) {
-            var permissions = Files.getPosixFilePermissions(directory);
-            var ownerOnly = PosixFilePermissions.fromString("rwx------");
-            if (!permissions.equals(ownerOnly)) {
-                throw new IOException("Key store directory must have permissions rwx------: " + directory
-                        + " (actual " + PosixFilePermissions.toString(permissions) + ")");
-            }
-        } else {
-            // On non-POSIX platforms, do not silently assume the ACL is private.
-            // The deployment must provide an ACL-protected directory.
-            java.nio.file.attribute.AclFileAttributeView acl =
-                    Files.getFileAttributeView(directory, java.nio.file.attribute.AclFileAttributeView.class);
-            if (acl == null || acl.getAcl().isEmpty()) {
-                throw new IOException("Cannot verify a restrictive ACL for key store directory: " + directory);
-            }
+        if (!Files.exists(directory)) {
+            Files.createDirectories(directory,
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        }
+        var permissions = Files.getPosixFilePermissions(directory);
+        var ownerOnly = PosixFilePermissions.fromString("rwx------");
+        if (!permissions.equals(ownerOnly)) {
+            throw new IOException("Key store directory must have permissions rwx------: " + directory
+                    + " (actual " + PosixFilePermissions.toString(permissions) + ")");
+        }
+    }
+
+    /** Reject existing key files whose permissions are broader than owner read/write. */
+    public static void verifyPrivateFile(Path file) throws IOException {
+        if (!isPosix()) {
+            throw new IOException("The built-in file key store requires POSIX permissions");
+        }
+        if (!Files.isRegularFile(file)) {
+            throw new IOException("Key store entry is not a regular file: " + file);
+        }
+        var permissions = Files.getPosixFilePermissions(file);
+        var ownerOnly = PosixFilePermissions.fromString("rw-------");
+        if (!permissions.equals(ownerOnly)) {
+            throw new IOException("Key file must have permissions rw-------: " + file
+                    + " (actual " + PosixFilePermissions.toString(permissions) + ")");
         }
     }
 
