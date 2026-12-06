@@ -165,11 +165,21 @@ public final class CryptoAgileEncryptor {
     // ---- strings (UTF-8 text, base64url envelopes) --------------------------------------
 
     public String encryptToString(String plaintext, String context) {
-        return Base64Url.encode(encrypt(utf8(plaintext), utf8(context)));
+        byte[] bytes = utf8(plaintext);
+        try {
+            return Base64Url.encode(encrypt(bytes, utf8(context)));
+        } finally {
+            Arrays.fill(bytes, (byte) 0);
+        }
     }
 
     public String decryptToString(String envelope, String context) {
-        return new String(decrypt(decodeEnvelope(envelope), utf8(context)), StandardCharsets.UTF_8);
+        byte[] plaintext = decrypt(decodeEnvelope(envelope), utf8(context));
+        try {
+            return new String(plaintext, StandardCharsets.UTF_8);
+        } finally {
+            Arrays.fill(plaintext, (byte) 0);
+        }
     }
 
     public EnvelopeInfo inspect(String envelope) {
