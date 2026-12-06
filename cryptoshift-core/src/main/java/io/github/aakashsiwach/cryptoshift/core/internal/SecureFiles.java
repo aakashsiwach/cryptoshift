@@ -21,14 +21,32 @@ public final class SecureFiles {
 
     /** Creates the directory (and parents) as {@code rwx------} on POSIX systems if it does not exist. */
     public static void createPrivateDirectory(Path directory) throws IOException {
-        if (Files.isDirectory(directory)) {
-            return;
+        if (Files.exists(directory) && !Files.isDirectory(directory)) {
+            throw new IOException("Key store path is not a directory: " + directory);
+        }
+        if (!Files.exists(directory)) {
+            if (isPosix()) {
+                Files.createDirectories(directory,
+                        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            } else {
+                Files.createDirectories(directory);
+            }
         }
         if (isPosix()) {
-            Files.createDirectories(directory,
-                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            var permissions = Files.getPosixFilePermissions(directory);
+            var ownerOnly = PosixFilePermissions.fromString("rwx------");
+            if (!permissions.equals(ownerOnly)) {
+                throw new IOException("Key store directory must have permissions rwx------: " + directory
+                        + " (actual " + PosixFilePermissions.toString(permissions) + ")");
+            }
         } else {
-            Files.createDirectories(directory);
+            // On non-POSIX platforms, do not silently assume the ACL is private.
+            // The deployment must provide an ACL-protected directory.
+            java.nio.file.attribute.AclFileAttributeView acl =
+                    Files.getFileAttributeView(directory, java.nio.file.attribute.AclFileAttributeView.class);
+            if (acl == null || acl.getAcl().isEmpty()) {
+                throw new IOException("Cannot verify a restrictive ACL for key store directory: " + directory);
+            }
         }
     }
 
@@ -42,6 +60,11 @@ public final class SecureFiles {
         } else {
             Files.createFile(file);
         }
-        Files.write(file, content, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
+        try {
+            Files.write(file, content, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
+        } catch (IOException e) {
+            Files.deleteIfExists(file);
+            throw e;
+        }
     }
 }
