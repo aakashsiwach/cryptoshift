@@ -189,8 +189,13 @@ public class StartupCryptoGuard implements InitializingBean {
         if (!StringUtils.hasText(jwt.getKeyStorePath())) {
             out.add(new Finding("ml-dsa-keys", "cryptoshift.jwt.key-store-path", AlgorithmCategory.SIGNATURE,
                     AlgorithmStatus.UNKNOWN, Severity.MEDIUM,
-                    "Signing keys are in memory only: tokens stop verifying after a restart and are not shared between instances.",
-                    "Set cryptoshift.jwt.key-store-path or provide your own MlDsaKeyRing bean."));
+                    "Signing keys are in memory only: tokens stop verifying after a restart.",
+                    "Configure durable key management before deploying beyond local development."));
+        } else {
+            out.add(new Finding("ml-dsa-plaintext-files", "cryptoshift.jwt.key-store-path", AlgorithmCategory.SIGNATURE,
+                    AlgorithmStatus.UNKNOWN, Severity.HIGH,
+                    "The built-in file store persists unencrypted PKCS#8 private keys; filesystem permissions are not encryption. File stores are single-instance only and do not coordinate replicas.",
+                    "Do not use the built-in file store for production or multiple replicas. Use a KMS/HSM-backed key provider when available."));
         }
     }
 
@@ -212,7 +217,12 @@ public class StartupCryptoGuard implements InitializingBean {
             out.add(new Finding("ml-kem-keys", "cryptoshift.encryption.key-store-path", AlgorithmCategory.KEY_EXCHANGE,
                     AlgorithmStatus.UNKNOWN, Severity.HIGH,
                     "Encryption keys are in memory only: anything encrypted now cannot be decrypted after a restart.",
-                    "Set cryptoshift.encryption.key-store-path or provide your own KemKeyRing bean."));
+                    "Configure durable key management before encrypting data."));
+        } else {
+            out.add(new Finding("ml-kem-plaintext-files", "cryptoshift.encryption.key-store-path", AlgorithmCategory.KEY_EXCHANGE,
+                    AlgorithmStatus.UNKNOWN, Severity.HIGH,
+                    "The built-in file store persists unencrypted PKCS#8 private keys and does not coordinate multiple replicas.",
+                    "Do not use the built-in file store for production or multiple replicas. Use a KMS/HSM-backed key provider when available."));
         }
     }
 
