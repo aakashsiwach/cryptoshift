@@ -8,6 +8,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 import java.util.Map;
@@ -45,6 +46,35 @@ class MigrationFlowTest {
 
         Map<?, ?> cbom = rest.getForObject("/actuator/crypto/cbom", Map.class);
         assertThat(cbom.get("bomFormat")).isEqualTo("CycloneDX");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void encryptsAndDecryptsWithContextBinding() {
+        String token = token("/token");
+        Map<String, Object> encrypted = post("/encrypt", token, "text=ABCDE1234F&context=customers.pan:42");
+        assertThat(encrypted).containsEntry("suite", "ML-KEM-768+HKDF-SHA256+AES-256-GCM");
+
+        String envelope = (String) encrypted.get("envelope");
+        Map<String, Object> decrypted = post("/decrypt", token, "envelope=" + envelope + "&context=customers.pan:42");
+        assertThat(decrypted).containsEntry("text", "ABCDE1234F").containsEntry("needsReEncryption", false);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+        ResponseEntity<String> wrongContext = rest.exchange("/decrypt", HttpMethod.POST,
+                new HttpEntity<>("envelope=" + envelope + "&context=customers.pan:43", headers), String.class);
+        assertThat(wrongContext.getStatusCode().is2xxSuccessful()).isFalse();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> post(String path, String token, String form) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+        ResponseEntity<Map> response = rest.exchange(path, HttpMethod.POST, new HttpEntity<>(form, headers), Map.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
     }
 
     private String token(String path) {

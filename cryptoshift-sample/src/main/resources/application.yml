@@ -15,6 +15,11 @@ cryptoshift:
     key-rotation: 30d
     key-retention: 1d
     # key-store-path: ./cryptoshift-keys   # keep keys across restarts
+  encryption:
+    enabled: true
+    algorithm: ML-KEM-768        # or ML-KEM-1024 (CNSA 2.0)
+    key-rotation: 90d
+    # key-store-path: ./cryptoshift-enc-keys   # REQUIRED for real data: in-memory keys are lost on restart
 
 management:
   endpoints:

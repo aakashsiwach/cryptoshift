@@ -21,6 +21,11 @@ public class CryptoShiftProperties {
     private final StartupCheck startupCheck = new StartupCheck();
     private final Jwt jwt = new Jwt();
     private final Advisories advisories = new Advisories();
+    private final Encryption encryption = new Encryption();
+
+    public Encryption getEncryption() {
+        return encryption;
+    }
 
     public CryptoPolicy getPolicy() {
         return policy;
@@ -168,6 +173,53 @@ public class CryptoShiftProperties {
 
         public void setJwksPath(String jwksPath) {
             this.jwksPath = jwksPath;
+        }
+    }
+
+    public static class Encryption {
+
+        /** Register a CryptoAgileEncryptor bean. */
+        private boolean enabled = false;
+
+        /** ML-KEM-768 (default) or ML-KEM-1024 (CNSA 2.0). Changing it only affects new data. */
+        private String algorithm = "ML-KEM-768";
+
+        /** How long an encryption key is used for new data. Old keys are kept for decryption. */
+        private Duration keyRotation = Duration.ofDays(90);
+
+        /** Directory for encryption keys. Required outside tests: in-memory keys are lost on restart. */
+        private String keyStorePath;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
+
+        public String getAlgorithm() {
+            return algorithm;
+        }
+
+        public void setAlgorithm(String algorithm) {
+            this.algorithm = algorithm;
+        }
+
+        public Duration getKeyRotation() {
+            return keyRotation;
+        }
+
+        public void setKeyRotation(Duration keyRotation) {
+            this.keyRotation = keyRotation;
+        }
+
+        public String getKeyStorePath() {
+            return keyStorePath;
+        }
+
+        public void setKeyStorePath(String keyStorePath) {
+            this.keyStorePath = keyStorePath;
         }
     }
 

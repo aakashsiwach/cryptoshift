@@ -2,6 +2,7 @@ package io.github.aakashsiwach.cryptoshift.autoconfigure.guard;
 
 import io.github.aakashsiwach.cryptoshift.autoconfigure.CryptoShiftProperties;
 import io.github.aakashsiwach.cryptoshift.autoconfigure.CryptoShiftProperties.StartupCheck.Mode;
+import io.github.aakashsiwach.cryptoshift.core.encryption.EncryptionSuite;
 import io.github.aakashsiwach.cryptoshift.core.inventory.CryptoInventory;
 import io.github.aakashsiwach.cryptoshift.core.policy.AlgorithmCategory;
 import io.github.aakashsiwach.cryptoshift.core.policy.AlgorithmStatus;
@@ -25,6 +26,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -70,6 +72,7 @@ public class StartupCryptoGuard implements InitializingBean {
         checkServerTls(out);
         checkSpringSecurityJwt(out);
         checkCryptoShiftJwt(out);
+        checkEncryption(out);
         out.sort(Comparator.comparing(Finding::severity).reversed());
         this.findings = List.copyOf(out);
         report(out);
@@ -188,6 +191,28 @@ public class StartupCryptoGuard implements InitializingBean {
                     AlgorithmStatus.UNKNOWN, Severity.MEDIUM,
                     "Signing keys are in memory only: tokens stop verifying after a restart and are not shared between instances.",
                     "Set cryptoshift.jwt.key-store-path or provide your own MlDsaKeyRing bean."));
+        }
+    }
+
+    private void checkEncryption(List<Finding> out) {
+        CryptoShiftProperties.Encryption encryption = properties.getEncryption();
+        if (!encryption.isEnabled()) {
+            return;
+        }
+        Optional<EncryptionSuite> suite = EncryptionSuite.fromName(encryption.getAlgorithm());
+        if (suite.isEmpty()) {
+            out.add(new Finding(encryption.getAlgorithm(), "cryptoshift.encryption.algorithm", AlgorithmCategory.UNKNOWN,
+                    AlgorithmStatus.UNKNOWN, Severity.HIGH, "Unsupported data-encryption algorithm.",
+                    "Use ML-KEM-768 or ML-KEM-1024."));
+            return;
+        }
+        evaluate(out, suite.get().kemName(), "cryptoshift.encryption.algorithm");
+        evaluate(out, "AES-256-GCM", "cryptoshift.encryption.algorithm");
+        if (!StringUtils.hasText(encryption.getKeyStorePath())) {
+            out.add(new Finding("ml-kem-keys", "cryptoshift.encryption.key-store-path", AlgorithmCategory.KEY_EXCHANGE,
+                    AlgorithmStatus.UNKNOWN, Severity.HIGH,
+                    "Encryption keys are in memory only: anything encrypted now cannot be decrypted after a restart.",
+                    "Set cryptoshift.encryption.key-store-path or provide your own KemKeyRing bean."));
         }
     }
 

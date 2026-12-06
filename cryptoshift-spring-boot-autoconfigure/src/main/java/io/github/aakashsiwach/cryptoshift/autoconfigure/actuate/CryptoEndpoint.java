@@ -5,6 +5,7 @@ import io.github.aakashsiwach.cryptoshift.autoconfigure.guard.StartupCryptoGuard
 import io.github.aakashsiwach.cryptoshift.core.CryptoShiftVersion;
 import io.github.aakashsiwach.cryptoshift.core.advisory.AdvisoryRegistry;
 import io.github.aakashsiwach.cryptoshift.core.cbom.CbomGenerator;
+import io.github.aakashsiwach.cryptoshift.core.encryption.KemKeyRing;
 import io.github.aakashsiwach.cryptoshift.core.inventory.CryptoInventory;
 import io.github.aakashsiwach.cryptoshift.core.jws.MlDsaKeyRing;
 import io.github.aakashsiwach.cryptoshift.core.policy.Finding;
@@ -34,14 +35,17 @@ public class CryptoEndpoint {
     private final CryptoInventory inventory;
     private final StartupCryptoGuard guard;
     private final ObjectProvider<MlDsaKeyRing> keyRing;
+    private final ObjectProvider<KemKeyRing> encryptionKeyRing;
 
     public CryptoEndpoint(CryptoShiftProperties properties, AdvisoryRegistry registry, CryptoInventory inventory,
-                          StartupCryptoGuard guard, ObjectProvider<MlDsaKeyRing> keyRing) {
+                          StartupCryptoGuard guard, ObjectProvider<MlDsaKeyRing> keyRing,
+                          ObjectProvider<KemKeyRing> encryptionKeyRing) {
         this.properties = properties;
         this.registry = registry;
         this.inventory = inventory;
         this.guard = guard;
         this.keyRing = keyRing;
+        this.encryptionKeyRing = encryptionKeyRing;
     }
 
     @ReadOperation
@@ -61,6 +65,12 @@ public class CryptoEndpoint {
         if (ring != null) {
             report.put("signingKeys", ring.verificationKeys().stream()
                     .map(k -> Map.of("kid", k.kid(), "alg", k.algorithm().joseName(), "createdAt", k.createdAt().toString()))
+                    .toList());
+        }
+        KemKeyRing encryptionKeys = encryptionKeyRing.getIfAvailable();
+        if (encryptionKeys != null) {
+            report.put("encryptionKeys", encryptionKeys.keys().stream()
+                    .map(k -> Map.of("kid", k.kid(), "suite", k.suite().displayName(), "createdAt", k.createdAt().toString()))
                     .toList());
         }
         return report;
