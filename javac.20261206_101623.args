@@ -1,0 +1,8 @@
+-Xmaxerrs
+100000
+-d
+/tmp/jc
+-proc:none
+-cp
+/opt/gradle-8.14.3/lib/plugins/bcprov-jdk18on-1.78.1.jar
+@/tmp/srcs

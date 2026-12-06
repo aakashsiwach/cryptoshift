@@ -1,0 +1,3 @@
+io.github.aakashsiwach.cryptoshift.autoconfigure.CryptoShiftAutoConfiguration
+io.github.aakashsiwach.cryptoshift.autoconfigure.jwt.CryptoShiftJwtAutoConfiguration
+io.github.aakashsiwach.cryptoshift.autoconfigure.actuate.CryptoShiftActuatorAutoConfiguration

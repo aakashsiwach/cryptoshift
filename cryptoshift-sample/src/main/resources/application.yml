@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: cryptoshift-sample
+
+cryptoshift:
+  policy: hybrid                 # classical | hybrid | pq-only | cnsa2
+  startup-check:
+    mode: warn                   # off | warn | fail
+  jwt:
+    enabled: true
+    algorithm: ML-DSA-65         # new tokens
+    issuer: cryptoshift-sample
+    also-accept: [RS256]         # old tokens still work during migration...
+    legacy-until: "2027-03-31"   # ...until this date
+    key-rotation: 30d
+    key-retention: 1d
+    # key-store-path: ./cryptoshift-keys   # keep keys across restarts
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,crypto
