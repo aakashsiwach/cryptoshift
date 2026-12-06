@@ -3,7 +3,10 @@ package io.github.aakashsiwach.cryptoshift.core.jws;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -14,6 +17,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class MlDsaJwsTest {
 
@@ -68,6 +72,39 @@ class MlDsaJwsTest {
         MlDsaKeyRing ring = ring(MlDsaAlgorithm.ML_DSA_65, null);
         String header = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"alg\":\"none\"}".getBytes());
         assertThatThrownBy(() -> MlDsaJws.verify(header + ".e30.c2ln", ring)).isInstanceOf(JwsException.class);
+    }
+
+    @Test
+    void rejectsDuplicateHeaderParameters() {
+        MlDsaKeyRing ring = ring(MlDsaAlgorithm.ML_DSA_65, null);
+        String token = MlDsaJws.sign(Map.of(), Map.of("sub", "x"), ring.current());
+        String[] parts = token.split("\\.");
+        String duplicated = Base64Url.encode(
+                ("{\"alg\":\"ML-DSA-65\",\"kid\":\"" + ring.current().kid() + "\",\"alg\":\"none\"}").getBytes());
+
+        assertThatThrownBy(() -> MlDsaJws.verify(duplicated + "." + parts[1] + "." + parts[2], ring))
+                .isInstanceOf(JwsException.class);
+    }
+
+    @Test
+    void rejectsOversizedTokens() {
+        MlDsaKeyRing ring = ring(MlDsaAlgorithm.ML_DSA_65, null);
+        String huge = "a".repeat(MlDsaJws.MAX_TOKEN_LENGTH) + ".b.c";
+
+        assertThatThrownBy(() -> MlDsaJws.verify(huge, ring))
+                .isInstanceOf(JwsException.class)
+                .hasMessageContaining("exceeds");
+    }
+
+    @Test
+    void storedKeyFilesAreOwnerOnly(@TempDir Path parent) throws Exception {
+        assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        Path store = parent.resolve("keys");
+        MlDsaKey key = ring(MlDsaAlgorithm.ML_DSA_65, store).current();
+
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(store))).isEqualTo("rwx------");
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(store.resolve(key.kid() + ".json"))))
+                .isEqualTo("rw-------");
     }
 
     @Test

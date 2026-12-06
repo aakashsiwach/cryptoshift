@@ -21,3 +21,5 @@ jobs:
           cache: maven
       - name: Build and test
         run: mvn -B -ntp verify
+      - name: Check release artifacts build (sources, javadoc)
+        run: mvn -B -ntp -Prelease -Dgpg.skip -DskipTests package

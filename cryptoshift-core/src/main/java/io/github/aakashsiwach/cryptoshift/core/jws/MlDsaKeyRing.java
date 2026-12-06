@@ -11,6 +11,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -147,19 +148,39 @@ public final class MlDsaKeyRing {
         json.put("privateKey", Base64Url.encode(key.privateKey().getEncoded()));
         Path file = fileFor(key.kid());
         try {
-            Files.createDirectories(storeDirectory);
-            Files.write(file, MAPPER.writeValueAsBytes(json));
-            if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
-                Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+            createStoreDirectory();
+            // Create the file with owner-only permissions before any key bytes are written,
+            // so the private key is never readable by other users, even briefly.
+            if (isPosix()) {
+                Files.createFile(file, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            } else {
+                Files.createFile(file);
             }
+            Files.write(file, MAPPER.writeValueAsBytes(json), StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
         } catch (IOException e) {
             throw new UncheckedIOException("Could not store signing key in " + storeDirectory, e);
         }
     }
 
+    private static boolean isPosix() {
+        return FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
+    }
+
+    private void createStoreDirectory() throws IOException {
+        if (Files.isDirectory(storeDirectory)) {
+            return;
+        }
+        if (isPosix()) {
+            Files.createDirectories(storeDirectory,
+                    PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        } else {
+            Files.createDirectories(storeDirectory);
+        }
+    }
+
     private void load() {
         try {
-            Files.createDirectories(storeDirectory);
+            createStoreDirectory();
             try (DirectoryStream<Path> files = Files.newDirectoryStream(storeDirectory, "*.json")) {
                 KeyFactory factory = KeyFactory.getInstance("ML-DSA", Providers.bouncyCastle());
                 for (Path file : files) {

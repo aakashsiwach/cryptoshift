@@ -1,7 +1,9 @@
 package io.github.aakashsiwach.cryptoshift.core.jws;
 
+import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.net.URI;
@@ -22,7 +24,16 @@ import java.util.Map;
  */
 public final class MlDsaJws {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    /**
+     * Upper bound on accepted token length. An ML-DSA-87 token with a modest payload is about 7 KB;
+     * anything far larger is rejected before parsing to limit resource use.
+     */
+    public static final int MAX_TOKEN_LENGTH = 32 * 1024;
+
+    /** Duplicate JSON members are rejected so a header cannot carry two different "alg" values. */
+    private static final ObjectMapper MAPPER = JsonMapper.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .build();
     private static final TypeReference<LinkedHashMap<String, Object>> MAP = new TypeReference<>() {
     };
     private static final String JCA_ALGORITHM = "ML-DSA";
@@ -107,6 +118,9 @@ public final class MlDsaJws {
     private static String[] split(String token) {
         if (token == null) {
             throw new JwsException("Token is null");
+        }
+        if (token.length() > MAX_TOKEN_LENGTH) {
+            throw new JwsException("Token exceeds " + MAX_TOKEN_LENGTH + " characters");
         }
         String[] parts = token.split("\\.", -1);
         if (parts.length != 3 || parts[0].isEmpty() || parts[2].isEmpty()) {

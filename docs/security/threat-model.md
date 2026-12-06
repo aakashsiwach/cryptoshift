@@ -1,0 +1,74 @@
+# CryptoShift threat model (v0.1)
+
+This document is for security reviewers. It states what CryptoShift protects, what it trusts,
+the decisions already made, and the questions we most want an expert to check.
+
+## What CryptoShift is
+
+A Spring Boot library that signs and verifies JWTs with ML-DSA (FIPS 204, JOSE encoding per RFC 9964),
+routes classical tokens to an existing decoder during a migration window, rotates signing keys, and
+reports on the application's crypto configuration. It does **not** implement any primitive:
+ML-DSA comes from BouncyCastle (`bcprov-jdk18on`), claim validation from Spring Security.
+
+## Assets
+
+| Asset | Where it lives | Impact if compromised |
+|---|---|---|
+| ML-DSA private signing keys | Memory; optionally `<key-store-path>/<kid>.json` (PKCS#8, unencrypted) | Attacker can mint valid tokens for every service that trusts the JWKS |
+| Token integrity | JWT signature | Forged identity or privileges |
+| Legacy acceptance window | `also-accept`, `legacy-until` | Quantum-vulnerable tokens accepted longer than intended |
+| Crypto findings and inventory | `/actuator/crypto` | Reconnaissance: tells an attacker which weak algorithms are in use |
+
+## Trust boundaries
+
+1. **Bearer token from the network → `CryptoShiftJwtDecoder`.** Fully untrusted input.
+2. **Application configuration** (`application.yml`, environment, advisory file location). Trusted.
+3. **Key store directory.** Trusted; anyone who can write there can add signing keys.
+4. **Legacy decoder** (user-supplied or built from `jwk-set-uri`). Trusted to do its own verification.
+
+## Controls in place
+
+- **No algorithm confusion.** The verifying key decides the algorithm. A token's `alg` must equal the
+  key's parameter set; header values cannot select HMAC, `none`, or a different ML-DSA level.
+- **Allow-list routing.** Only ML-DSA algorithms and the explicit `also-accept` list are accepted;
+  everything else (including `alg: none` and empty signatures) is rejected before verification.
+- **No key material from tokens.** `jku`, `jwk`, `x5u`, `x5c` and `kid` from callers are ignored when
+  encoding; `kid` is only used to look up keys already in the ring when decoding.
+- **`crit` rejected.** No critical header extensions are supported, so any `crit` causes rejection.
+- **Strict JSON.** Duplicate members in header or payload are rejected (no "two `alg` values" tricks).
+- **Size cap.** Tokens over 32 KiB are rejected before parsing.
+- **Standard claim validation.** `exp`, `nbf` (60 s skew) and optional `iss` via Spring Security's
+  `JwtValidators`, applied after the signature is verified.
+- **Key rotation with bounded retention.** Retired keys stop verifying after `key-retention`.
+- **Key files.** Directory created `0700`, files created `0600` *before* key bytes are written.
+- **No global provider changes.** BouncyCastle is used as a private provider instance, not registered.
+- **Secrets not logged.** `MlDsaKey.toString()` excludes key material.
+
+## Known gaps (accepted for v0.1)
+
+- Key files are **unencrypted at rest**; protection relies on file permissions. A KMS/HSM-backed key
+  ring is on the roadmap.
+- Pure ML-DSA only; no composite (ML-DSA + ECDSA) signatures, as that is still an IETF draft.
+- Verification of ML-DSA tokens from **external** JWKS is not implemented; only the local ring.
+- `/actuator/crypto` must be protected by the application (the sample opens it for demo purposes).
+- Error messages in `BadJwtException` may reach the `WWW-Authenticate` header and reveal which check
+  failed (e.g. "No matching verification key").
+- Multiple instances sharing one key directory can race on rotation (each may generate a key);
+  tokens remain verifiable but more keys than necessary may exist.
+
+## Questions for reviewers
+
+1. Is pure ML-DSA with an empty context string the right reading of RFC 9964 for JWS, and is the
+   `AKP` JWK and its thumbprint (`alg`, `kty`, `pub`) computed correctly?
+2. Is using BouncyCastle's `Signature.getInstance("ML-DSA")` with a typed key safe across 44/65/87,
+   or should each level be pinned by name?
+3. Any token-parsing path where untrusted input reaches BouncyCastle or Jackson before the
+   length and structure checks?
+4. Are there downgrade paths during migration, e.g. a way to make an ML-DSA-era service accept a
+   classical token after `legacy-until`?
+5. Is the advisory database's severity model (key exchange > signatures under the hybrid policy)
+   sound guidance, and are any statuses wrong?
+6. Anything in key-file loading that an attacker with *read-only* access to the directory could abuse?
+
+Please report vulnerabilities privately as described in [SECURITY.md](../../SECURITY.md).
+Review notes that are not vulnerabilities are welcome as GitHub issues.

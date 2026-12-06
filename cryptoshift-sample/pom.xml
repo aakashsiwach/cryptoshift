@@ -15,7 +15,11 @@
     <description>Demo: migrate a Spring Boot API from RS256 to ML-DSA JWTs without logging anyone out</description>
 
     <properties>
+        <!-- The sample is never published -->
         <maven.deploy.skip>true</maven.deploy.skip>
+        <maven.javadoc.skip>true</maven.javadoc.skip>
+        <maven.source.skip>true</maven.source.skip>
+        <gpg.skip>true</gpg.skip>
     </properties>
 
     <dependencies>

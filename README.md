@@ -6,7 +6,8 @@ Add one dependency, set a policy in `application.yml`, and your app can issue po
 its crypto settings need to change first.
 
 > Status: **v0.1 preview**, not audited. Use it for experiments and staging, not as your only protection
-> in production yet. See [SECURITY.md](SECURITY.md).
+> in production yet. See [SECURITY.md](SECURITY.md) and the [threat model](docs/security/threat-model.md);
+> security reviewers are very welcome.
 
 ## Why
 

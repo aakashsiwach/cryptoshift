@@ -11,6 +11,12 @@ Please do **not** open a public issue. Use GitHub's private reporting instead:
 Include what you found, how to reproduce it, and which version you tested. You will get an
 acknowledgement within 7 days.
 
+## Reviewers wanted
+
+If you have applied-cryptography or JOSE experience, a review would be very welcome. Start with the
+[threat model](docs/security/threat-model.md), which lists the controls, known gaps and the specific
+questions we want checked.
+
 ## Design principles
 
 - CryptoShift never implements cryptographic primitives. ML-DSA comes from BouncyCastle (FIPS 204),
