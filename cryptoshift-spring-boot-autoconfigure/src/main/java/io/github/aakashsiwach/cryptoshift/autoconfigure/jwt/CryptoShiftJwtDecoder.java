@@ -108,6 +108,13 @@ public class CryptoShiftJwtDecoder implements JwtDecoder {
                     + legacyUntil + ")");
         }
         Jwt jwt = legacyDecoder.decode(token);
+        // A custom LegacyJwtDecoder is not required to install CryptoShift's validator.
+        // Apply the same issuer/expiry/custom validation policy to both decoding paths.
+        OAuth2TokenValidatorResult result = validator.validate(jwt);
+        if (result.hasErrors()) {
+            String description = result.getErrors().iterator().next().getDescription();
+            throw new JwtValidationException("JWT validation failed: " + description, result.getErrors());
+        }
         inventory.record(alg, AlgorithmCategory.SIGNATURE, "jwt-decoder (legacy)");
         return jwt;
     }

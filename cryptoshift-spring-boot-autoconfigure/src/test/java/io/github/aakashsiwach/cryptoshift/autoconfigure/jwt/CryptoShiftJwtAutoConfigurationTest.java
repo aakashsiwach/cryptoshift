@@ -96,6 +96,29 @@ class CryptoShiftJwtAutoConfigurationTest {
     }
 
     @Test
+    void rejectsUnknownLegacyAlgorithmEvenWithCustomDecoder() {
+        runner.withPropertyValues("cryptoshift.jwt.enabled=true", "cryptoshift.jwt.also-accept=NOT-A-JOSE-ALG")
+                .withBean(LegacyJwtDecoder.class, () -> token -> {
+                    throw new UnsupportedOperationException("not used");
+                })
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void appliesConfiguredIssuerValidatorToCustomLegacyDecoder() {
+        String rs256 = b64("{\\"alg\\":\\"RS256\\"}") + "." + b64("{\\"sub\\":\\"old-client\\"}") + ".c2ln";
+        Jwt wrongIssuer = Jwt.withTokenValue(rs256).header("alg", "RS256")
+                .issuer("https://wrong.example").subject("old-client").build();
+
+        runner.withPropertyValues("cryptoshift.jwt.enabled=true", "cryptoshift.jwt.also-accept=RS256",
+                        "cryptoshift.jwt.issuer=https://trusted.example",
+                        "cryptoshift.jwt.legacy-until=2999-12-31")
+                .withBean(LegacyJwtDecoder.class, () -> token -> wrongIssuer)
+                .run(context -> assertThatThrownBy(() -> context.getBean(JwtDecoder.class).decode(rs256))
+                        .isInstanceOf(JwtValidationException.class));
+    }
+
+    @Test
     void startupGuardFlagsLegacyAlgorithmsAndInMemoryKeys() {
         runner.withPropertyValues("cryptoshift.jwt.enabled=true", "cryptoshift.jwt.also-accept=RS256").run(context -> {
             StartupCryptoGuard guard = context.getBean(StartupCryptoGuard.class);

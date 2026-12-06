@@ -66,6 +66,13 @@ public class CryptoShiftJwtAutoConfiguration {
                 : JwtValidators.createDefault();
 
         Set<String> legacyAlgorithms = new LinkedHashSet<>(jwt.getAlsoAccept());
+        // Validate configuration even when a custom decoder is supplied; otherwise typos
+        // would be accepted silently and fail only when real legacy tokens arrive.
+        for (String name : legacyAlgorithms) {
+            if (SignatureAlgorithm.from(name) == null) {
+                throw new IllegalArgumentException("Unsupported cryptoshift.jwt.also-accept algorithm: " + name);
+            }
+        }
         JwtDecoder legacy = null;
         if (!legacyAlgorithms.isEmpty()) {
             LegacyJwtDecoder custom = legacyDecoders.getIfAvailable();
@@ -76,9 +83,11 @@ public class CryptoShiftJwtAutoConfiguration {
                 NimbusJwtDecoder nimbus = NimbusJwtDecoder.withJwkSetUri(jwkSetUri)
                         .jwsAlgorithms(algorithms -> legacyAlgorithms.forEach(name -> {
                             SignatureAlgorithm algorithm = SignatureAlgorithm.from(name);
-                            if (algorithm != null) {
-                                algorithms.add(algorithm);
+                            if (algorithm == null) {
+                                throw new IllegalArgumentException(
+                                        "Unsupported cryptoshift.jwt.also-accept algorithm: " + name);
                             }
+                            algorithms.add(algorithm);
                         }))
                         .build();
                 nimbus.setJwtValidator(validator);
