@@ -96,6 +96,15 @@ class CryptoShiftJwtAutoConfigurationTest {
     }
 
     @Test
+    void rejectsUnknownLegacyAlgorithmEvenWithCustomDecoder() {
+        runner.withPropertyValues("cryptoshift.jwt.enabled=true", "cryptoshift.jwt.also-accept=NOT-A-JOSE-ALG")
+                .withBean(LegacyJwtDecoder.class, () -> token -> {
+                    throw new UnsupportedOperationException("not used");
+                })
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
     void appliesConfiguredIssuerValidatorToCustomLegacyDecoder() {
         String rs256 = b64("{\\"alg\\":\\"RS256\\"}") + "." + b64("{\\"sub\\":\\"old-client\\"}") + ".c2ln";
         Jwt wrongIssuer = Jwt.withTokenValue(rs256).header("alg", "RS256")
