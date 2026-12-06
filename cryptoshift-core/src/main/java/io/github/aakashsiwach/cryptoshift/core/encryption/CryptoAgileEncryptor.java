@@ -47,6 +47,10 @@ public final class CryptoAgileEncryptor {
     private static final int NONCE_LENGTH = 12;
     private static final int TAG_BITS = 128;
     private static final int MIN_HEADER = MAGIC.length + 1 + 1 + 1;
+    /** Defensive bound for API inputs; applications needing larger payloads should use a streaming design. */
+    public static final int MAX_PLAINTEXT_BYTES = 1024 * 1024;
+    public static final int MAX_ENVELOPE_BYTES = MAX_PLAINTEXT_BYTES + 8192;
+    private static final int MAX_BASE64_ENVELOPE_CHARS = ((MAX_ENVELOPE_BYTES + 2) / 3) * 4;
 
     private final KemKeyRing keyRing;
     private final CryptoInventory inventory;
@@ -66,6 +70,9 @@ public final class CryptoAgileEncryptor {
 
     public byte[] encrypt(byte[] plaintext, byte[] context) {
         Objects.requireNonNull(plaintext, "plaintext");
+        if (plaintext.length > MAX_PLAINTEXT_BYTES) {
+            throw new EncryptionException("Plaintext exceeds maximum supported size of " + MAX_PLAINTEXT_BYTES + " bytes");
+        }
         KemKey key = keyRing.current();
         EncryptionSuite suite = key.suite();
         try {
@@ -75,46 +82,59 @@ public final class CryptoAgileEncryptor {
 
             byte[] header = header(suite, key.kid(), shared.getEncapsulation());
             byte[] aesKey = deriveKey(suite, shared.getEncoded(), header);
-            byte[] nonce = new byte[NONCE_LENGTH];
-            random.nextBytes(nonce);
+            try {
+                byte[] nonce = new byte[NONCE_LENGTH];
+                random.nextBytes(nonce);
 
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(aesKey, "AES"), new GCMParameterSpec(TAG_BITS, nonce));
-            cipher.updateAAD(header);
-            cipher.updateAAD(context == null ? new byte[0] : context);
-            byte[] ciphertext = cipher.doFinal(plaintext);
-            Arrays.fill(aesKey, (byte) 0);
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(aesKey, "AES"), new GCMParameterSpec(TAG_BITS, nonce));
+                cipher.updateAAD(header);
+                cipher.updateAAD(context == null ? new byte[0] : context);
+                byte[] ciphertext = cipher.doFinal(plaintext);
 
-            record(suite);
-            return ByteBuffer.allocate(header.length + nonce.length + ciphertext.length)
-                    .put(header).put(nonce).put(ciphertext).array();
+                record(suite);
+                return ByteBuffer.allocate(header.length + nonce.length + ciphertext.length)
+                        .put(header).put(nonce).put(ciphertext).array();
+            } finally {
+                Arrays.fill(aesKey, (byte) 0);
+            }
         } catch (GeneralSecurityException e) {
             throw new EncryptionException("Encryption failed", e);
         }
     }
 
     public byte[] decrypt(byte[] envelope, byte[] context) {
-        Parsed parsed = parse(envelope);
-        KemKey key = keyRing.find(parsed.kid).orElseThrow(() -> new EncryptionException("Decryption failed: unknown key"));
-        if (key.suite() != parsed.suite) {
-            throw new EncryptionException("Decryption failed");
-        }
         try {
+            if (envelope == null || envelope.length > MAX_ENVELOPE_BYTES) {
+                throw new EncryptionException("Invalid envelope");
+            }
+            Parsed parsed = parse(envelope);
+            KemKey key = keyRing.find(parsed.kid).orElseThrow(() -> new EncryptionException("Unknown key"));
+            if (key.suite() != parsed.suite) {
+                throw new EncryptionException("Key suite mismatch");
+            }
             KeyGenerator kem = KeyGenerator.getInstance("ML-KEM", Providers.bouncyCastle());
             kem.init(new KEMExtractSpec(key.privateKey(), parsed.encapsulation, "AES", 256));
             byte[] secret = kem.generateKey().getEncoded();
-            byte[] aesKey = deriveKey(parsed.suite, secret, parsed.header);
-
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(aesKey, "AES"), new GCMParameterSpec(TAG_BITS, parsed.nonce));
-            cipher.updateAAD(parsed.header);
-            cipher.updateAAD(context == null ? new byte[0] : context);
-            byte[] plaintext = cipher.doFinal(parsed.ciphertext);
-            Arrays.fill(aesKey, (byte) 0);
-            record(parsed.suite);
-            return plaintext;
+            byte[] aesKey = null;
+            try {
+                aesKey = deriveKey(parsed.suite, secret, parsed.header);
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(aesKey, "AES"),
+                        new GCMParameterSpec(TAG_BITS, parsed.nonce));
+                cipher.updateAAD(parsed.header);
+                cipher.updateAAD(context == null ? new byte[0] : context);
+                byte[] plaintext = cipher.doFinal(parsed.ciphertext);
+                record(parsed.suite);
+                return plaintext;
+            } finally {
+                Arrays.fill(secret, (byte) 0);
+                if (aesKey != null) {
+                    Arrays.fill(aesKey, (byte) 0);
+                }
+            }
         } catch (GeneralSecurityException | RuntimeException e) {
-            // One generic message for every failure: wrong key, tampering, wrong context.
+            // One generic message for every failure: malformed input, wrong key, tampering or wrong context.
             throw new EncryptionException("Decryption failed", e);
         }
     }
@@ -185,12 +205,16 @@ public final class CryptoAgileEncryptor {
 
     private static byte[] deriveKey(EncryptionSuite suite, byte[] sharedSecret, byte[] header) {
         byte[] info = ByteBuffer.allocate(KDF_LABEL.length + header.length).put(KDF_LABEL).put(header).array();
-        HKDFBytesGenerator hkdf = new HKDFBytesGenerator(suite.newKdfDigest());
-        hkdf.init(new HKDFParameters(sharedSecret, null, info));
-        byte[] key = new byte[32];
-        hkdf.generateBytes(key, 0, key.length);
-        Arrays.fill(sharedSecret, (byte) 0);
-        return key;
+        try {
+            HKDFBytesGenerator hkdf = new HKDFBytesGenerator(suite.newKdfDigest());
+            hkdf.init(new HKDFParameters(sharedSecret, null, info));
+            byte[] key = new byte[32];
+            hkdf.generateBytes(key, 0, key.length);
+            return key;
+        } finally {
+            Arrays.fill(sharedSecret, (byte) 0);
+            Arrays.fill(info, (byte) 0);
+        }
     }
 
     private static Parsed parse(byte[] envelope) {
@@ -230,8 +254,8 @@ public final class CryptoAgileEncryptor {
     }
 
     private static byte[] decodeEnvelope(String envelope) {
-        if (envelope == null) {
-            throw new EncryptionException("Envelope is null");
+        if (envelope == null || envelope.length() > MAX_BASE64_ENVELOPE_CHARS) {
+            throw new EncryptionException("Decryption failed");
         }
         try {
             return Base64Url.decode(envelope);
