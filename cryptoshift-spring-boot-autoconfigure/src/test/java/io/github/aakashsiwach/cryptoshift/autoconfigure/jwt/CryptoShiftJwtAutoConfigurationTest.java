@@ -106,7 +106,7 @@ class CryptoShiftJwtAutoConfigurationTest {
 
     @Test
     void appliesConfiguredIssuerValidatorToCustomLegacyDecoder() {
-        String rs256 = b64("{\"alg\":\"RS256\"}") + "." + b64("{\"sub\":\"old-client\"}") + ".c2ln";
+        String rs256 = b64("{\\\"alg\\\":\\\"RS256\\\"}") + "." + b64("{\\\"sub\\\":\\\"old-client\\\"}") + ".c2ln";
         Jwt wrongIssuer = Jwt.withTokenValue(rs256).header("alg", "RS256")
                 .issuer("https://wrong.example").subject("old-client").build();
 
