@@ -79,7 +79,7 @@ class CryptoShiftJwtAutoConfigurationTest {
     @Test
     void routesLegacyAlgorithmsToLegacyDecoderUntilCutoff() {
         Jwt legacyJwt = Jwt.withTokenValue("legacy").header("alg", "RS256").subject("old-client").build();
-        String rs256 = b64("{\"alg\":\"RS256\"}") + "." + b64("{\"sub\":\"old-client\"}") + ".c2ln";
+        String rs256 = b64("{\\\"alg\\\":\\\"RS256\\\"}") + "." + b64("{\\\"sub\\\":\\\"old-client\\\"}") + ".c2ln";
 
         runner.withPropertyValues("cryptoshift.jwt.enabled=true", "cryptoshift.jwt.also-accept=RS256",
                         "cryptoshift.jwt.legacy-until=2999-12-31")
