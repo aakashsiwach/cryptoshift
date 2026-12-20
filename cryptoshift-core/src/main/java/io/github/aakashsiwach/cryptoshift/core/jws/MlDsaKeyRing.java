@@ -64,6 +64,9 @@ public final class MlDsaKeyRing {
         if (rotationPeriod.isNegative() || rotationPeriod.isZero()) {
             throw new IllegalArgumentException("rotationPeriod must be positive");
         }
+        if (retention.isNegative() || retention.isZero()) {
+            throw new IllegalArgumentException("retention must be positive");
+        }
         if (storeDirectory != null) {
             load();
         }
@@ -89,10 +92,12 @@ public final class MlDsaKeyRing {
     /** Creates a new signing key immediately. */
     public synchronized MlDsaKey rotate() {
         MlDsaKey key = MlDsaKey.generate(algorithm, clock.instant());
-        keys.add(key);
+        // Persist before publishing the key in memory. A failed write must never create
+        // a key that can sign tokens but cannot be recovered after a restart.
         if (storeDirectory != null) {
             persist(key);
         }
+        keys.add(key);
         prune();
         log.info("cryptoshift: new {} signing key {}", algorithm.joseName(), key.kid());
         return key;
@@ -160,6 +165,7 @@ public final class MlDsaKeyRing {
                 KeyFactory factory = KeyFactory.getInstance("ML-DSA", Providers.bouncyCastle());
                 for (Path file : files) {
                     try {
+                        SecureFiles.verifyPrivateFile(file);
                         Map<String, Object> json = MAPPER.readValue(file.toFile(), MAP);
                         MlDsaAlgorithm alg = MlDsaAlgorithm.fromJoseName((String) json.get("alg"))
                                 .orElseThrow(() -> new JwsException("Unknown algorithm in " + file));
@@ -170,7 +176,9 @@ public final class MlDsaKeyRing {
                         keys.add(new MlDsaKey((String) json.get("kid"), alg,
                                 Instant.parse((String) json.get("createdAt")), publicKey, privateKey));
                     } catch (RuntimeException | IOException | GeneralSecurityException e) {
-                        log.warn("cryptoshift: skipping unreadable key file {}", file, e);
+                        // Missing a signing key can invalidate tokens that are already in circulation.
+                        // Fail closed instead of starting with an incomplete verification key set.
+                        throw new IllegalStateException("Unreadable signing key file " + file, e);
                     }
                 }
             }

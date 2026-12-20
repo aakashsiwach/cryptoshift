@@ -127,6 +127,7 @@ public final class KemKeyRing {
             try (DirectoryStream<Path> files = Files.newDirectoryStream(storeDirectory, "*.json")) {
                 for (Path file : files) {
                     try {
+                        SecureFiles.verifyPrivateFile(file);
                         Map<String, Object> json = MAPPER.readValue(file.toFile(), MAP);
                         EncryptionSuite fileSuite = EncryptionSuite.valueOf((String) json.get("suite"));
                         PublicKey publicKey = factory.generatePublic(

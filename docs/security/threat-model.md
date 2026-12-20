@@ -40,9 +40,9 @@ ML-DSA comes from BouncyCastle (`bcprov-jdk18on`), claim validation from Spring 
 - **Strict JSON.** Duplicate members in header or payload are rejected (no "two `alg` values" tricks).
 - **Size cap.** Tokens over 32 KiB are rejected before parsing.
 - **Standard claim validation.** `exp`, `nbf` (60 s skew) and optional `iss` via Spring Security's
-  `JwtValidators`, applied after the signature is verified.
+  `JwtValidators`, applied after signature verification on both ML-DSA and legacy decoder paths.
 - **Key rotation with bounded retention.** Retired keys stop verifying after `key-retention`.
-- **Key files.** Directory created `0700`, files created `0600` *before* key bytes are written.
+- **Key files.** On POSIX systems the directory is created with `0700` and files with `0600` *before* key bytes are written. Existing POSIX directories with broader permissions are rejected.
 - **No global provider changes.** BouncyCastle is used as a private provider instance, not registered.
 - **Secrets not logged.** `MlDsaKey.toString()` excludes key material.
 
@@ -55,7 +55,9 @@ ML-DSA comes from BouncyCastle (`bcprov-jdk18on`), claim validation from Spring 
   associated data, followed by the caller's context string. Changing the suite byte, key ID or context
   makes decryption fail.
 - **Strict parsing:** the encapsulation length must equal the suite's fixed size; unknown versions and
-  suites are rejected; every decryption failure returns the same generic error.
+  suites are rejected; inputs are size-bounded; every decryption failure returns the same generic error.
+- **Temporary key material:** derived AES keys, shared-secret buffers and temporary UTF-8 plaintext buffers
+  are cleared in `finally` blocks on a best-effort JVM basis.
 - **Keys:** encryption keys are never deleted automatically (data at rest must stay readable);
   `reEncrypt` moves data to the current key and suite. An unreadable key file stops startup rather than
   being skipped.
@@ -64,15 +66,18 @@ ML-DSA comes from BouncyCastle (`bcprov-jdk18on`), claim validation from Spring 
 
 ## Known gaps (accepted for v0.2)
 
-- Key files are **unencrypted at rest**; protection relies on file permissions. A KMS/HSM-backed key
-  ring is on the roadmap.
+- Key files are **unencrypted at rest**; protection relies on filesystem permissions only. Do not use the
+  built-in file store for production secrets. A KMS/HSM-backed key-provider abstraction is not implemented yet.
+- The built-in file key rings are **single-instance only**. They load a local in-memory snapshot at startup;
+  they do not coordinate rotation or refresh keys created by other replicas. Do not mount one directory
+  across multiple application instances and assume it provides distributed key management.
 - Pure ML-DSA only; no composite (ML-DSA + ECDSA) signatures, as that is still an IETF draft.
 - Verification of ML-DSA tokens from **external** JWKS is not implemented; only the local ring.
 - `/actuator/crypto` must be protected by the application (the sample opens it for demo purposes).
 - Error messages in `BadJwtException` may reach the `WWW-Authenticate` header and reveal which check
   failed (e.g. "No matching verification key").
-- Multiple instances sharing one key directory can race on rotation (each may generate a key);
-  tokens remain verifiable but more keys than necessary may exist.
+- The built-in key rings do not provide cross-process locking, atomic distributed rotation, or live key
+  refresh. A cluster deployment requires a centralized KMS/HSM or a separately implemented coordinated provider.
 
 ## Questions for reviewers
 

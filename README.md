@@ -62,8 +62,8 @@ cryptoshift:
     also-accept: [RS256]         # old tokens keep working...
     legacy-until: "2027-03-31"   # ...until this date
     key-rotation: 30d
-    key-retention: 1d            # >= your longest token lifetime
-    key-store-path: /var/lib/myapp/cryptoshift-keys
+    key-retention: 1d            # must exceed your longest token lifetime
+    key-store-path: /var/lib/myapp/cryptoshift-keys # local/single-instance only; private keys are unencrypted
 
 management.endpoints.web.exposure.include: health,crypto
 ```
@@ -99,7 +99,7 @@ cryptoshift:
     enabled: true
     algorithm: ML-KEM-768                 # or ML-KEM-1024 (CNSA 2.0)
     key-rotation: 90d                     # new data uses a new key; old keys are kept for decryption
-    key-store-path: /var/lib/myapp/cryptoshift-enc-keys   # required: in-memory keys are lost on restart
+    key-store-path: /var/lib/myapp/cryptoshift-enc-keys   # local/single-instance only; private keys are unencrypted
 ```
 
 ```java
@@ -159,8 +159,10 @@ curl -s localhost:8080/actuator/crypto/cbom               # CycloneDX CBOM
   gateways, load balancers and proxies.
 - **Interoperability:** other services must support RFC 9964 to verify these tokens. Hybrid "composite"
   signatures (ML-DSA + ECDSA) are still an IETF draft and are not used here.
-- **In-memory keys by default:** set `key-store-path` (or provide an `MlDsaKeyRing` bean backed by your KMS)
-  for anything beyond local development.
+- **Key storage is experimental:** the built-in file store persists unencrypted PKCS#8 private keys. POSIX
+  permissions reduce accidental exposure but do not encrypt the keys. It is single-instance only and does
+  not coordinate rotation across replicas. Do not use it for production secrets or clustered deployments.
+  KMS/HSM-backed key-provider integration is not implemented yet.
 - Servlet stack only for now; WebFlux support is planned.
 
 ## Roadmap

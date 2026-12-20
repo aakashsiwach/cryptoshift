@@ -145,6 +145,33 @@ class CryptoAgileEncryptorTest {
     }
 
     @Test
+    void rejectsOversizedPlaintextAndEnvelope() {
+        CryptoAgileEncryptor encryptor = new CryptoAgileEncryptor(
+                ring(EncryptionSuite.MLKEM768_HKDF_SHA256_A256GCM, null));
+        byte[] oversized = new byte[CryptoAgileEncryptor.MAX_PLAINTEXT_BYTES + 1];
+        assertThatThrownBy(() -> encryptor.encrypt(oversized, null))
+                .isInstanceOf(EncryptionException.class)
+                .hasMessageContaining("maximum supported size");
+        byte[] oversizedEnvelope = new byte[CryptoAgileEncryptor.MAX_ENVELOPE_BYTES + 1];
+        assertThatThrownBy(() -> encryptor.decrypt(oversizedEnvelope, null))
+                .isInstanceOf(EncryptionException.class)
+                .hasMessage("Decryption failed");
+    }
+
+    @Test
+    void rejectsCorruptStoredEncryptionKey(@TempDir Path store) throws Exception {
+        CryptoAgileEncryptor encryptor = new CryptoAgileEncryptor(
+                ring(EncryptionSuite.MLKEM768_HKDF_SHA256_A256GCM, store));
+        String envelope = encryptor.encryptToString("persisted", null);
+        String kid = encryptor.inspect(envelope).kid();
+        Files.writeString(store.resolve(kid + ".json"), "{");
+
+        assertThatThrownBy(() -> ring(EncryptionSuite.MLKEM768_HKDF_SHA256_A256GCM, store))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Unreadable encryption key file");
+    }
+
+    @Test
     void envelopeHasDocumentedLayout() {
         CryptoAgileEncryptor encryptor = new CryptoAgileEncryptor(ring(EncryptionSuite.MLKEM768_HKDF_SHA256_A256GCM, null));
         byte[] envelope = Base64Url.decode(encryptor.encryptToString("hi", null));
